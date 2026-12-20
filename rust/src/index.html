@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Service Watchdog</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { min-height:100vh; background: radial-gradient(1200px 600px at 20% 10%, #1b2a4a 0%, #0d1117 55%); color:#e6edf3; padding:24px; display:flex; justify-content:center; }
+  .wrap { width:100%; max-width:900px; }
+  .card { background:rgba(22,27,34,.92); border:1px solid #30363d; border-radius:16px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.5); backdrop-filter:blur(8px); margin-bottom:16px; overflow:hidden; }
+  h1 { font-size:22px; color:#79c0ff; margin-bottom:4px; }
+  h2 { font-size:16px; color:#79c0ff; margin-bottom:12px; }
+  .sub { color:#8b949e; font-size:13px; margin-bottom:20px; }
+  input[type=text] { width:100%; padding:9px 12px; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; font-size:14px; margin-bottom:10px; }
+  input[type=text]:focus { outline:none; border-color:#388bfd; }
+  button.go { padding:10px 20px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; background:linear-gradient(135deg,#1f6feb,#388bfd); }
+  button.go:hover { background:linear-gradient(135deg,#388bfd,#58a6ff); }
+  .msg { font-size:13.5px; margin-top:8px; min-height:18px; }
+  .msg.ok { color:#3fb950; } .msg.err { color:#f85149; }
+  table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+  th { text-align:left; color:#8b949e; font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.5px; padding:8px 6px; border-bottom:1px solid #30363d; }
+  th:nth-child(1) { width:20%; } th:nth-child(2) { width:32%; } th:nth-child(3) { width:80px; }
+  td { padding:7px 6px; border-bottom:1px solid #21262d; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  td.mono { font-family:Consolas,monospace; font-size:12.5px; }
+  tr:hover td { background:rgba(31,111,235,.06); }
+  td button { padding:4px 10px; font-size:12.5px; background:#21262d; border:1px solid #30363d; color:#c9d1d9; border-radius:7px; cursor:pointer; margin-right:4px; }
+  td button:hover { border-color:#58a6ff; color:#fff; }
+  .Running { color:#3fb950; font-weight:600; } .Stopped { color:#f85149; font-weight:600; } .other { color:#d29922; }
+  .log { background:#010409; border:1px solid #30363d; border-radius:8px; padding:12px; font-family:Consolas,monospace; font-size:12px; color:#7ee787; max-height:200px; overflow:auto; white-space:pre-wrap; }
+  .empty { color:#8b949e; text-align:center; padding:18px; }
+</style></head><body>
+<div class="wrap">
+<div class="card">
+  <h1>Service Watchdog</h1>
+  <div class="sub">Следит за выбранными службами и поднимает их при падении · всё локально (127.0.0.1)</div>
+  <input type="text" id="q" placeholder="Поиск службы (например, w3svc, spooler, mysql)..." oninput="debouncedSearch()">
+  <div id="search-out"></div>
+  <div class="msg" id="msg"></div>
+</div>
+<div class="card">
+  <h2>Под наблюдением</h2>
+  <div id="watch-out"><div class="empty">Пусто — найдите службу выше и добавьте</div></div>
+</div>
+<div class="card">
+  <h2>Журнал</h2>
+  <div class="log" id="log">Готов к работе.&#10;</div>
+</div>
+</div>
+<script>
+let debounce = null;
+function debouncedSearch(){ clearTimeout(debounce); debounce = setTimeout(search, 350); }
+async function search(){
+  const q = document.getElementById('q').value.trim();
+  const box = document.getElementById('search-out');
+  if(!q){ box.innerHTML = ''; return; }
+  const r = await (await fetch('/api/search', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({q})})).json();
+  if(!r.services.length){ box.innerHTML = '<div class="empty">Не найдено</div>'; return; }
+  box.innerHTML = '<table><tr><th>Служба</th><th>Название</th><th>Статус</th><th></th></tr>' +
+    r.services.map(s => `<tr><td class="mono">${s.name}</td><td>${esc(s.display)}</td>` +
+      `<td class="${s.status}">${s.status}</td>` +
+      `<td><button onclick="add('${s.name}')">Наблюдать</button></td></tr>`).join('') + '</table>';
+}
+function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+async function add(name){
+  await fetch('/api/watch/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name})});
+  document.getElementById('msg').textContent = 'Добавлено: ' + name;
+  document.getElementById('msg').className = 'msg ok';
+  refresh();
+}
+async function remove_(name){
+  await fetch('/api/watch/remove', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name})});
+  refresh();
+}
+async function action(name, act){
+  const r = await (await fetch('/api/service/action', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, action: act})})).json();
+  const m = document.getElementById('msg');
+  m.textContent = r.message; m.className = 'msg ' + (r.ok ? 'ok' : 'err');
+  refresh();
+}
+async function refresh(){
+  const r = await (await fetch('/api/status')).json();
+  const box = document.getElementById('watch-out');
+  if(!r.watching.length){ box.innerHTML = '<div class="empty">Пусто — найдите службу выше и добавьте</div>'; }
+  else {
+    box.innerHTML = '<table><tr><th>Служба</th><th>Название</th><th>Статус</th><th></th></tr>' +
+      r.watching.map(s => `<tr><td class="mono">${s.name}</td><td>${esc(s.display||'')}</td>` +
+        `<td class="${s.status||'other'}">${s.status||'...'}</td>` +
+        `<td><button onclick="action('${s.name}','start')">Старт</button>` +
+        `<button onclick="action('${s.name}','stop')">Стоп</button>` +
+        `<button onclick="action('${s.name}','restart')">Рестарт</button>` +
+        `<button onclick="remove_('${s.name}')">Убрать</button></td></tr>`).join('') + '</table>';
+  }
+  document.getElementById('log').textContent = r.log.join('\n');
+  document.getElementById('log').scrollTop = 1e9;
+}
+refresh();
+setInterval(refresh, 5000);
+setInterval(()=>fetch('/api/heartbeat'), 3000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) fetch('/api/heartbeat'); });
+</script></body></html>

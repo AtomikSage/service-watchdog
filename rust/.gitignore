@@ -1,0 +1,5 @@
+﻿target/
+watchdog_services.txt
+startup_backup.txt
+hosts_profiles/
+hosts_backup.txt

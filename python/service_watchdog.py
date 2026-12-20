@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 Service Watchdog — мониторинг служб Windows с автоперезапуском при падении.
 Веб-интерфейс: http://localhost:5021
@@ -306,7 +306,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     hide_console()
-    webbrowser.open(f"http://localhost:{PORT}")
+    if not os.environ.get("EMBEDDED"):
+        webbrowser.open(f"http://localhost:{PORT}")
 
     def heartbeat_watchdog():
         while True:
